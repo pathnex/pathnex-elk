@@ -1,0 +1,13 @@
+- name: Install ELK Stack
+  hosts: elk
+  become: yes
+  roles:
+    - elasticsearch
+    - logstash
+    - kibana
+
+- name: Install Filebeat on Clients
+  hosts: clients
+  become: yes
+  roles:
+    - filebeat

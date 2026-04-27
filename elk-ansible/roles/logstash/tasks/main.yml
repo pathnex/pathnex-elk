@@ -1,0 +1,26 @@
+- name: Install Logstash
+  yum:
+    name: logstash
+    state: present
+
+- name: Configure Logstash pipeline
+  copy:
+    dest: /etc/logstash/conf.d/logstash.conf
+    content: |
+      input {
+        beats {
+          port => 5044
+        }
+      }
+
+      output {
+        elasticsearch {
+          hosts => ["http://localhost:9200"]
+        }
+      }
+
+- name: Enable & Start Logstash
+  service:
+    name: logstash
+    state: started
+    enabled: yes

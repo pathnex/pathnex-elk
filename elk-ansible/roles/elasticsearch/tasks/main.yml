@@ -1,0 +1,125 @@
+- name: Install Elasticsearch repo dependencies
+  yum:
+    name: yum-utils
+    state: present
+
+- name: Add Elasticsearch GPG key
+  rpm_key:
+    state: present
+    key: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+
+- name: Add Elasticsearch repository
+  yum_repository:
+    name: elasticsearch
+    description: Elasticsearch repository
+    baseurl: https://artifacts.elastic.co/packages/8.x/yum
+    gpgcheck: yes
+    gpgkey: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    enabled: yes
+    
+- name: Install Elasticsearch
+  yum:
+    name: elasticsearch
+    state: present
+
+# -------------------------------
+# REQUIRED KERNEL PARAMETER
+# -------------------------------
+- name: Set vm.max_map_count (required for Elasticsearch)
+  sysctl:
+    name: vm.max_map_count
+    value: 262144
+    state: present
+    reload: yes
+
+# -------------------------------
+# STOP SERVICE BEFORE CHANGES
+# -------------------------------
+- name: Stop Elasticsearch if running
+  service:
+    name: elasticsearch
+    state: stopped
+  ignore_errors: yes
+
+# -------------------------------
+# CREATE REQUIRED DIRECTORIES
+# -------------------------------
+- name: Ensure Elasticsearch directories exist
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: elasticsearch
+    group: elasticsearch
+    mode: "0755"
+  loop:
+    - /var/lib/elasticsearch
+    - /var/log/elasticsearch
+    - /etc/elasticsearch
+
+# -------------------------------
+# FIX INSTALLATION PERMISSIONS
+# -------------------------------
+- name: Fix Elasticsearch installation directory permissions
+  file:
+    path: /usr/share/elasticsearch
+    state: directory
+    owner: elasticsearch
+    group: elasticsearch
+    recurse: yes
+
+# -------------------------------
+# JVM HEAP CONFIG (CRITICAL FIX)
+# -------------------------------
+- name: Configure JVM heap size
+  copy:
+    dest: /etc/elasticsearch/jvm.options.d/heap.options
+    owner: elasticsearch
+    group: elasticsearch
+    mode: "0644"
+    content: |
+      -Xms1g
+      -Xmx1g
+
+# -------------------------------
+# MAIN CONFIG (FIXES BOOTSTRAP CRASH)
+# -------------------------------
+- name: Configure Elasticsearch
+  copy:
+    dest: /etc/elasticsearch/elasticsearch.yml
+    owner: elasticsearch
+    group: elasticsearch
+    mode: "0644"
+    content: |
+      cluster.name: elk-cluster
+      node.name: node-1
+
+      network.host: 0.0.0.0
+      http.port: 9200
+
+      discovery.type: single-node
+
+      path.data: /var/lib/elasticsearch
+      path.logs: /var/log/elasticsearch
+
+      bootstrap.memory_lock: false
+
+      xpack.security.enabled: false
+      xpack.security.enrollment.enabled: false
+      xpack.security.http.ssl.enabled: false
+      xpack.security.transport.ssl.enabled: false
+
+# -------------------------------
+# SYSTEMD REFRESH
+# -------------------------------
+- name: Reload systemd daemon
+  systemd:
+    daemon_reload: yes
+
+# -------------------------------
+# START ELASTICSEARCH
+# -------------------------------
+- name: Enable and start Elasticsearch
+  service:
+    name: elasticsearch
+    state: started
+    enabled: yes

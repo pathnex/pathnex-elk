@@ -1,0 +1,41 @@
+- name: Add Elastic GPG key
+  rpm_key:
+    state: present
+    key: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+
+- name: Add Elastic repository
+  yum_repository:
+    name: elasticsearch
+    description: Elastic repository
+    baseurl: https://artifacts.elastic.co/packages/8.x/yum
+    gpgcheck: yes
+    gpgkey: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    enabled: yes
+
+- name: Install Filebeat (with retry safety)
+  yum:
+    name: filebeat
+    state: present
+  register: fb_install
+  retries: 3
+  delay: 10
+  until: fb_install is succeeded
+
+- name: Configure Filebeat
+  copy:
+    dest: /etc/filebeat/filebeat.yml
+    content: |
+      filebeat.inputs:
+        - type: log
+          enabled: true
+          paths:
+            - /var/log/*.log
+
+      output.logstash:
+        hosts: ["{{ hostvars['elk-server']['ansible_host'] }}:5044"]
+
+- name: Enable and start Filebeat
+  service:
+    name: filebeat
+    state: started
+    enabled: yes
