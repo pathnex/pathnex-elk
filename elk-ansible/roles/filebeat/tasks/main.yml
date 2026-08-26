@@ -1,3 +1,8 @@
+---
+# ============================================================
+# ELASTIC REPOSITORY
+# ============================================================
+
 - name: Add Elastic GPG key
   rpm_key:
     state: present
@@ -12,7 +17,11 @@
     gpgkey: https://artifacts.elastic.co/GPG-KEY-elasticsearch
     enabled: yes
 
-- name: Install Filebeat (with retry safety)
+# ============================================================
+# FILEBEAT
+# ============================================================
+
+- name: Install Filebeat
   yum:
     name: filebeat
     state: present
@@ -21,21 +30,241 @@
   delay: 10
   until: fb_install is succeeded
 
+# ============================================================
+# PATHNEX LOG FILE
+# ============================================================
+
+- name: Create PathNex log file
+  file:
+    path: /var/log/pathnex.log
+    state: touch
+    owner: root
+    group: root
+    mode: '0644'
+
+# ============================================================
+# FILEBEAT CONFIGURATION
+# ============================================================
+
 - name: Configure Filebeat
   copy:
     dest: /etc/filebeat/filebeat.yml
+    owner: root
+    group: root
+    mode: '0600'
     content: |
       filebeat.inputs:
-        - type: log
+
+        - type: filestream
+          id: pathnex-logs
           enabled: true
+
           paths:
-            - /var/log/*.log
+            - /var/log/pathnex.log
 
       output.logstash:
-        hosts: ["{{ hostvars['elk-server']['ansible_host'] }}:5044"]
+        hosts:
+          - "{{ hostvars['elk-server']['ansible_host'] }}:5044"
 
-- name: Enable and start Filebeat
-  service:
-    name: filebeat
-    state: started
+# ============================================================
+# PATHNEX LOG GENERATOR
+# ============================================================
+
+- name: Create PathNex log generator script
+  copy:
+    dest: /usr/local/bin/pathnex-log-generator.sh
+    owner: root
+    group: root
+    mode: '0755'
+    content: |
+      #!/bin/bash
+
+      LOG_FILE="/var/log/pathnex.log"
+      SERVER=$(hostname)
+
+      # Student names
+      names=(
+        "Rahul"
+        "Amit"
+        "Priya"
+        "Neha"
+        "Rohit"
+        "Anjali"
+        "Vikas"
+        "Sneha"
+        "Arjun"
+        "Pooja"
+        "Karan"
+        "Simran"
+        "Akash"
+        "Riya"
+        "Nikhil"
+      )
+
+      # Roll numbers
+      roll_numbers=(
+        111
+        112
+        113
+        114
+        115
+        116
+        117
+        118
+        119
+        120
+        121
+        122
+        123
+        124
+        125
+      )
+
+      # Number of students
+      STUDENT_COUNT=15
+
+      counter=0
+
+      while true
+      do
+
+          TIMESTAMP=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+
+          # Pick random student
+          INDEX=$((RANDOM % STUDENT_COUNT))
+
+          NAME=${names[$INDEX]}
+          ROLL_NO=${roll_numbers[$INDEX]}
+
+          counter=$((counter + 1))
+
+          # ==================================================
+          # REPEATED RAHUL / 111
+          # Every 10th event
+          # ==================================================
+
+          if (( counter % 10 == 0 )); then
+
+              echo "{\"application\":\"PathNex\",\"level\":\"ERROR\",\"event\":\"AUTHORIZATION_FAILURE\",\"user\":\"Rahul\",\"roll_no\":111,\"server\":\"$SERVER\",\"message\":\"PathNex student Rahul with roll no 111 failed authorization\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+
+          # ==================================================
+          # REPEATED AMIT / 112
+          # Every 15th event
+          # ==================================================
+
+          elif (( counter % 15 == 0 )); then
+
+              echo "{\"application\":\"PathNex\",\"level\":\"WARN\",\"event\":\"MULTIPLE_LOGIN\",\"user\":\"Amit\",\"roll_no\":112,\"server\":\"$SERVER\",\"message\":\"PathNex user Amit has logged in multiple times\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+
+          # ==================================================
+          # REPEATED PRIYA / 113
+          # Every 20th event
+          # ==================================================
+
+          elif (( counter % 20 == 0 )); then
+
+              echo "{\"application\":\"PathNex\",\"level\":\"ERROR\",\"event\":\"UNAUTHORIZED_ACCESS\",\"user\":\"Priya\",\"roll_no\":113,\"server\":\"$SERVER\",\"message\":\"PathNex student Priya attempted unauthorized access\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+
+          # ==================================================
+          # RANDOM EVENTS
+          # ==================================================
+
+          else
+
+              EVENT_INDEX=$((RANDOM % 10))
+
+              case $EVENT_INDEX in
+
+                0)
+                  echo "{\"application\":\"PathNex\",\"level\":\"INFO\",\"event\":\"LOGIN_SUCCESS\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex user $NAME has logged in successfully\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                1)
+                  echo "{\"application\":\"PathNex\",\"level\":\"WARN\",\"event\":\"LOGIN_FAILURE\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex user $NAME failed to login\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                2)
+                  echo "{\"application\":\"PathNex\",\"level\":\"INFO\",\"event\":\"LOGOUT\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex user $NAME has logged out\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                3)
+                  echo "{\"application\":\"PathNex\",\"level\":\"ERROR\",\"event\":\"AUTHORIZATION_FAILURE\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex student $NAME with roll no $ROLL_NO failed authorization\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                4)
+                  echo "{\"application\":\"PathNex\",\"level\":\"WARN\",\"event\":\"MULTIPLE_LOGIN\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex user $NAME has logged in multiple times\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                5)
+                  echo "{\"application\":\"PathNex\",\"level\":\"INFO\",\"event\":\"RESULT_VIEW\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex student $NAME viewed examination results\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                6)
+                  echo "{\"application\":\"PathNex\",\"level\":\"INFO\",\"event\":\"ASSIGNMENT_SUBMISSION\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex student $NAME successfully submitted assignment\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                7)
+                  echo "{\"application\":\"PathNex\",\"level\":\"ERROR\",\"event\":\"UNAUTHORIZED_ACCESS\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex student $NAME attempted unauthorized access\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                8)
+                  echo "{\"application\":\"PathNex\",\"level\":\"INFO\",\"event\":\"PASSWORD_CHANGE\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex user $NAME changed password\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+                9)
+                  echo "{\"application\":\"PathNex\",\"level\":\"INFO\",\"event\":\"PROFILE_UPDATE\",\"user\":\"$NAME\",\"roll_no\":$ROLL_NO,\"server\":\"$SERVER\",\"message\":\"PathNex student $NAME updated profile\",\"event_time\":\"$TIMESTAMP\"}" >> "$LOG_FILE"
+                  ;;
+
+              esac
+
+          fi
+
+          # Generate a log every 2 seconds
+          sleep 2
+
+      done
+
+# ============================================================
+# SYSTEMD SERVICE
+# ============================================================
+
+- name: Create PathNex log generator service
+  copy:
+    dest: /etc/systemd/system/pathnex-log-generator.service
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=PathNex Test Log Generator
+      After=network.target
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/pathnex-log-generator.sh
+      Restart=always
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Reload systemd
+  systemd:
+    daemon_reload: yes
+
+- name: Enable and start PathNex log generator
+  systemd:
+    name: pathnex-log-generator
     enabled: yes
+    state: started
+
+# ============================================================
+# FILEBEAT SERVICE
+# ============================================================
+
+- name: Enable and restart Filebeat
+  systemd:
+    name: filebeat
+    enabled: yes
+    state: restarted
+

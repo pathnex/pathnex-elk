@@ -1,18 +1,73 @@
+---
+- name: Add Elastic GPG key
+  ansible.builtin.rpm_key:
+    state: present
+    key: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+
+- name: Add Elastic repository
+  ansible.builtin.yum_repository:
+    name: elasticsearch
+    description: Elastic repository
+    baseurl: https://artifacts.elastic.co/packages/8.x/yum
+    gpgcheck: true
+    gpgkey: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    enabled: true
+
 - name: Install Kibana
-  yum:
+  ansible.builtin.yum:
     name: kibana
     state: present
 
 - name: Configure Kibana
-  copy:
+  ansible.builtin.copy:
     dest: /etc/kibana/kibana.yml
+    owner: root
+    group: kibana
+    mode: '0660'
     content: |
-      server.port: 5601
       server.host: "0.0.0.0"
-      elasticsearch.hosts: ["http://localhost:9200"]
 
-- name: Enable & Start Kibana
-  service:
+      server.port: 5601
+
+      elasticsearch.hosts:
+        - "http://localhost:9200"
+
+      logging.appenders.default:
+        type: console
+        layout:
+          type: pattern
+          pattern: "[%date][%level][%logger] %message"
+
+      logging.root:
+        level: info
+        appenders:
+          - default
+
+      xpack.fleet.enabled: true
+
+- name: Validate Kibana configuration
+  ansible.builtin.command:
+    cmd: /usr/share/kibana/bin/kibana --config /etc/kibana/kibana.yml
+  environment:
+    NODE_OPTIONS: "--no-warnings"
+  register: kibana_config_test
+  changed_when: false
+  failed_when: false
+
+- name: Enable Kibana
+  ansible.builtin.systemd:
     name: kibana
-    state: started
-    enabled: yes
+    enabled: true
+    daemon_reload: true
+
+- name: Restart Kibana
+  ansible.builtin.systemd:
+    name: kibana
+    state: restarted
+
+- name: Wait for Kibana to start
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 5601
+    delay: 5
+    timeout: 120

@@ -1,11 +1,69 @@
+---
+- name: Add Elastic GPG key
+  ansible.builtin.rpm_key:
+    state: present
+    key: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+
+- name: Add Elastic repository
+  ansible.builtin.yum_repository:
+    name: elasticsearch
+    description: Elastic repository
+    baseurl: https://artifacts.elastic.co/packages/8.x/yum
+    gpgcheck: true
+    gpgkey: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    enabled: true
+
 - name: Install Logstash
-  yum:
+  ansible.builtin.yum:
     name: logstash
     state: present
 
+# ---------------------------------------------------------
+# Fix Logstash runtime directories and permissions
+# ---------------------------------------------------------
+
+- name: Ensure Logstash data directory exists
+  ansible.builtin.file:
+    path: /var/lib/logstash
+    state: directory
+    owner: logstash
+    group: logstash
+    mode: '0755'
+
+- name: Ensure Logstash queue directory exists
+  ansible.builtin.file:
+    path: /var/lib/logstash/queue
+    state: directory
+    owner: logstash
+    group: logstash
+    mode: '0755'
+
+- name: Ensure Logstash dead letter queue directory exists
+  ansible.builtin.file:
+    path: /var/lib/logstash/dead_letter_queue
+    state: directory
+    owner: logstash
+    group: logstash
+    mode: '0755'
+
+- name: Ensure Logstash logs directory exists
+  ansible.builtin.file:
+    path: /var/log/logstash
+    state: directory
+    owner: logstash
+    group: logstash
+    mode: '0755'
+
+# ---------------------------------------------------------
+# Logstash pipeline
+# ---------------------------------------------------------
+
 - name: Configure Logstash pipeline
-  copy:
-    dest: /etc/logstash/conf.d/logstash.conf
+  ansible.builtin.copy:
+    dest: /etc/logstash/conf.d/pathnex.conf
+    owner: root
+    group: root
+    mode: '0644'
     content: |
       input {
         beats {
@@ -13,14 +71,55 @@
         }
       }
 
-      output {
-        elasticsearch {
-          hosts => ["http://localhost:9200"]
+      filter {
+        json {
+          source => "message"
+        }
+
+        if [event_time] {
+          date {
+            match => [
+              "event_time",
+              "ISO8601"
+            ]
+            target => "@timestamp"
+          }
         }
       }
 
-- name: Enable & Start Logstash
-  service:
+      output {
+        elasticsearch {
+          hosts => ["http://localhost:9200"]
+          index => "pathnex-logs-%{+YYYY.MM.dd}"
+        }
+
+        stdout {
+          codec => rubydebug
+        }
+      }
+
+# ---------------------------------------------------------
+# Validate Logstash configuration
+# ---------------------------------------------------------
+
+- name: Test Logstash configuration
+  ansible.builtin.command:
+    cmd: /usr/share/logstash/bin/logstash --path.settings /etc/logstash -t
+  register: logstash_test
+  changed_when: false
+
+- name: Show Logstash configuration test result
+  ansible.builtin.debug:
+    var: logstash_test.stdout_lines
+
+# ---------------------------------------------------------
+# Start Logstash
+# ---------------------------------------------------------
+
+- name: Enable and restart Logstash
+  ansible.builtin.systemd:
     name: logstash
-    state: started
-    enabled: yes
+    enabled: true
+    state: restarted
+    daemon_reload: true
+
